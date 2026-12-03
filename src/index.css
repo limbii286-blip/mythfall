@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #090b16;
+  color: #f1f5f9;
+  user-select: none;
+}
+
+.hud-panel {
+  background: rgba(13, 17, 36, 0.86);
+  border: 1px solid rgba(217, 160, 56, 0.35);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  border-radius: 10px;
+}
+
+.hud-btn {
+  background: linear-gradient(180deg, rgba(38, 46, 86, 0.95), rgba(22, 27, 54, 0.95));
+  border: 1px solid rgba(217, 160, 56, 0.45);
+  color: #f8fafc;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.hud-btn:hover:not(:disabled) {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, rgba(52, 63, 114, 0.98), rgba(29, 36, 70, 0.98));
+  transform: translateY(-1px);
+}
+
+.hud-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hud-btn-gold {
+  background: linear-gradient(180deg, #d97706, #92400e);
+  border: 1px solid #fbbf24;
+  color: #fffbeb;
+}
+
+.hud-btn-gold:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f59e0b, #b45309);
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -32px) scale(1.1);
+  }
+}
+
+.floating-dmg {
+  animation: floatUpFade 0.85s ease-out forwards;
+  pointer-events: none;
+}
+
+.cost-1 { border-color: #94a3b8; }
+.cost-2 { border-color: #22c55e; }
+.cost-3 { border-color: #3b82f6; }
+.cost-4 { border-color: #a855f7; }
+.cost-5 { border-color: #f59e0b; }
+
+.cost-badge-1 { background: #475569; }
+.cost-badge-2 { background: #15803d; }
+.cost-badge-3 { background: #1d4ed8; }
+.cost-badge-4 { background: #7e22ce; }
+.cost-badge-5 { background: #b45309; }
