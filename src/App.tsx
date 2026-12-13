@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sfx } from './audio/sfx';
-import { AugmentId, ItemId } from './data/types';
+import { AugmentId, GameMode, ItemId } from './data/types';
 import { GameManager } from './engine/gameManager';
 import { ArenaScene, FloatingTextEvent, ProjectedUnitOverlay } from './scene/ArenaScene';
+import { ArmoryModal } from './ui/ArmoryModal';
 import { AugmentModal } from './ui/AugmentModal';
+import { BattleMeter } from './ui/BattleMeter';
 import { HelpModal } from './ui/HelpModal';
 import { ItemInventory } from './ui/ItemInventory';
 import { MatchEndModal } from './ui/MatchEndModal';
+import { RecipeModal } from './ui/RecipeModal';
 import { ShopDock } from './ui/ShopDock';
+import { TitleScreen } from './ui/TitleScreen';
 import { ToastFeed } from './ui/ToastFeed';
 import { TopBar } from './ui/TopBar';
 import { TraitPanel } from './ui/TraitPanel';
@@ -17,11 +21,13 @@ import { UnitOverlays } from './ui/UnitOverlays';
 export function App() {
   const manager = useMemo(() => new GameManager(), []);
   const [gameState, setGameState] = useState(() => manager.getState());
+  const [showTitle, setShowTitle] = useState(true);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [selectedIsEnemy, setSelectedIsEnemy] = useState(false);
   const [selectedItem, setSelectedItem] = useState<ItemId | null>(null);
   const [muted, setMuted] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [recipesOpen, setRecipesOpen] = useState(false);
 
   const [overlays, setOverlays] = useState<ProjectedUnitOverlay[]>([]);
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextEvent[]>([]);
@@ -54,7 +60,8 @@ export function App() {
         if (item) {
           const res = manager.equipItem(item, unitInstanceId);
           if (res.ok) {
-            sfx.playPlace();
+            if (res.upgraded) sfx.playUpgrade();
+            else sfx.playPlace();
             setSelectedItem(null);
             setSelectedUnitId(unitInstanceId);
             setSelectedIsEnemy(false);
@@ -90,18 +97,45 @@ export function App() {
     sceneRef.current?.setSelection(selectedUnitId, selectedItem !== null);
   }, [selectedUnitId, selectedItem]);
 
-  // Escape key cancels selection / equip mode
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (showTitle) return;
+      const key = e.key.toLowerCase();
       if (e.key === 'Escape') {
         setSelectedItem(null);
         setSelectedUnitId(null);
         setHelpOpen(false);
+        setRecipesOpen(false);
+        return;
+      }
+      if (helpOpen || recipesOpen) return;
+
+      if (key === 'd') {
+        manager.rerollShop();
+      } else if (key === 'f') {
+        manager.buyXp();
+      } else if (key === 'l') {
+        manager.toggleShopLock();
+      } else if (key === 'e' && selectedUnitId && !selectedIsEnemy) {
+        const res = manager.sellUnit(selectedUnitId);
+        if (res.ok) setSelectedUnitId(null);
+      } else if (e.code === 'Space' && manager.getState().phase === 'PREP') {
+        e.preventDefault();
+        const res = manager.startCombat();
+        if (res.ok) {
+          setSelectedItem(null);
+          sfx.playCombatStart();
+        }
+      } else if (key === '1') {
+        manager.setCombatSpeed(1);
+      } else if (key === '2') {
+        manager.setCombatSpeed(2);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [manager, showTitle, helpOpen, recipesOpen, selectedUnitId, selectedIsEnemy]);
 
   // Auto-clear old floating damage texts
   useEffect(() => {
@@ -117,16 +151,33 @@ export function App() {
   const teamLimit = manager.getTeamLimit();
   const rerollCost = manager.getRerollCost();
 
+  const handleStartMatch = (mode: GameMode) => {
+    setSelectedItem(null);
+    setSelectedUnitId(null);
+    setFloatingTexts([]);
+    manager.startNewGame(mode);
+    setShowTitle(false);
+  };
+
   const handleBuyUnit = (slotIndex: number) => {
     const res = manager.buyUnit(slotIndex);
     if (res.ok) {
-      if (res.upgraded) sfx.playUpgrade();
-      else sfx.playBuy();
+      if (res.upgraded) {
+        sfx.playUpgrade();
+        res.upgradedInstanceIds?.forEach((id) => sceneRef.current?.triggerUpgradeVfx(id));
+      } else {
+        sfx.playBuy();
+      }
     }
   };
 
   const handleSelectAugment = (id: AugmentId) => {
     const res = manager.selectAugment(id);
+    if (res.ok) sfx.playUpgrade();
+  };
+
+  const handleSelectArmory = (choiceId: string) => {
+    const res = manager.selectArmoryChoice(choiceId);
     if (res.ok) sfx.playUpgrade();
   };
 
@@ -147,7 +198,7 @@ export function App() {
     setSelectedItem(null);
     setSelectedUnitId(null);
     setFloatingTexts([]);
-    manager.startNewGame();
+    manager.startNewGame(gameState.gameMode);
   };
 
   return (
@@ -162,72 +213,130 @@ export function App() {
         }}
       />
 
-      {/* Projected Unit HP/Mana/Star/Relic Bars & Floating Numbers */}
-      <UnitOverlays overlays={overlays} floatingTexts={floatingTexts} />
+      {!showTitle && (
+        <>
+          {/* Projected Unit HP/Mana/Star/Relic Bars & Floating Numbers */}
+          <UnitOverlays overlays={overlays} floatingTexts={floatingTexts} />
 
-      {/* 2D Management HUD */}
-      <TopBar
-        state={gameState}
-        roundDef={roundDef}
-        deployedCount={deployedCount}
-        teamLimit={teamLimit}
-        muted={muted}
-        onStartCombat={handleStartCombat}
-        onToggleSpeed={() => manager.setCombatSpeed(gameState.combatSpeed === 1 ? 2 : 1)}
-        onToggleMute={handleToggleMute}
-        onToggleHelp={() => setHelpOpen((o) => !o)}
-        onRestart={handleRestart}
-      />
+          {/* Top Bar */}
+          <TopBar
+            state={gameState}
+            roundDef={roundDef}
+            deployedCount={deployedCount}
+            teamLimit={teamLimit}
+            muted={muted}
+            onStartCombat={handleStartCombat}
+            onToggleSpeed={() => manager.setCombatSpeed(gameState.combatSpeed === 1 ? 2 : 1)}
+            onToggleMute={handleToggleMute}
+            onToggleRecipes={() => setRecipesOpen((o) => !o)}
+            onToggleHelp={() => setHelpOpen((o) => !o)}
+            onRestart={handleRestart}
+          />
 
-      <TraitPanel traits={gameState.activeTraits} />
+          {/* Left Sidebar Column: Traits + Relics (never overlaps TopBar or ShopDock) */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 56,
+              bottom: 186,
+              left: 10,
+              width: 200,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 8,
+              pointerEvents: 'none',
+              zIndex: 18,
+            }}
+          >
+            <TraitPanel traits={gameState.activeTraits} />
+            <ItemInventory
+              items={gameState.itemInventory}
+              selectedItem={selectedItem}
+              phase={gameState.phase}
+              onSelectItem={(item) => setSelectedItem(item)}
+              onOpenRecipes={() => setRecipesOpen(true)}
+            />
+          </div>
 
-      <ItemInventory
-        items={gameState.itemInventory}
-        selectedItem={selectedItem}
-        phase={gameState.phase}
-        onSelectItem={(item) => setSelectedItem(item)}
-      />
+          {/* Right Sidebar Column: Unit Inspector + Live Battle Meter */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 56,
+              bottom: 186,
+              right: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: 8,
+              pointerEvents: 'none',
+              zIndex: 18,
+            }}
+          >
+            <UnitInspector
+              state={gameState}
+              combatSim={manager.combatSim}
+              selectedUnitId={selectedUnitId}
+              isEnemy={selectedIsEnemy}
+              onUnequipItem={(unitId, idx) => manager.unequipItem(unitId, idx)}
+              onSellUnit={(unitId) => {
+                const res = manager.sellUnit(unitId);
+                if (res.ok) setSelectedUnitId(null);
+              }}
+              onClose={() => setSelectedUnitId(null)}
+            />
+            <BattleMeter
+              combatSim={manager.combatSim}
+              visible={gameState.phase === 'COMBAT' || gameState.phase === 'ROUND_END'}
+            />
+          </div>
 
-      <UnitInspector
-        state={gameState}
-        combatSim={manager.combatSim}
-        selectedUnitId={selectedUnitId}
-        isEnemy={selectedIsEnemy}
-        onUnequipItem={(unitId, idx) => manager.unequipItem(unitId, idx)}
-        onSellUnit={(unitId) => {
-          const res = manager.sellUnit(unitId);
-          if (res.ok) setSelectedUnitId(null);
-        }}
-        onClose={() => setSelectedUnitId(null)}
-      />
+          {/* Bottom Shop Dock */}
+          <ShopDock
+            state={gameState}
+            rerollCost={rerollCost}
+            selectedUnitId={!selectedIsEnemy ? selectedUnitId : null}
+            onBuyUnit={handleBuyUnit}
+            onReroll={() => manager.rerollShop()}
+            onBuyXp={() => manager.buyXp()}
+            onToggleLock={() => manager.toggleShopLock()}
+            onSellSelected={() => {
+              if (selectedUnitId && !selectedIsEnemy) {
+                const res = manager.sellUnit(selectedUnitId);
+                if (res.ok) setSelectedUnitId(null);
+              }
+            }}
+          />
 
-      <ShopDock
-        state={gameState}
-        rerollCost={rerollCost}
-        selectedUnitId={!selectedIsEnemy ? selectedUnitId : null}
-        onBuyUnit={handleBuyUnit}
-        onReroll={() => manager.rerollShop()}
-        onBuyXp={() => manager.buyXp()}
-        onSellSelected={() => {
-          if (selectedUnitId && !selectedIsEnemy) {
-            const res = manager.sellUnit(selectedUnitId);
-            if (res.ok) setSelectedUnitId(null);
-          }
-        }}
-      />
+          <ToastFeed toasts={gameState.toasts} />
 
-      <ToastFeed toasts={gameState.toasts} />
+          {gameState.phase === 'AUGMENT' && (
+            <AugmentModal
+              choices={gameState.pendingAugmentChoices}
+              round={gameState.round}
+              onSelect={handleSelectAugment}
+            />
+          )}
 
-      {gameState.phase === 'AUGMENT' && (
-        <AugmentModal
-          choices={gameState.pendingAugmentChoices}
-          round={gameState.round}
-          onSelect={handleSelectAugment}
-        />
+          {gameState.phase === 'ARMORY' && (
+            <ArmoryModal
+              choices={gameState.pendingArmoryChoices}
+              round={gameState.round}
+              onSelect={handleSelectArmory}
+            />
+          )}
+
+          <MatchEndModal state={gameState} onPlayAgain={handleRestart} />
+        </>
       )}
 
+      {showTitle && (
+        <TitleScreen onStart={handleStartMatch} onOpenHelp={() => setHelpOpen(true)} />
+      )}
+
+      <RecipeModal open={recipesOpen} onClose={() => setRecipesOpen(false)} />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <MatchEndModal state={gameState} onPlayAgain={handleRestart} />
     </div>
   );
 }

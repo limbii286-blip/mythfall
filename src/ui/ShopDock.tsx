@@ -1,6 +1,12 @@
 import React from 'react';
+import { FACTION_CARD_BG } from '../assets/mythicArt';
 import { AUGMENT_DEFS } from '../data/augments';
-import { MAX_LEVEL, XP_COST_GOLD } from '../data/economy';
+import {
+  MAX_LEVEL,
+  SHOP_ODDS_BY_LEVEL,
+  XP_COST_GOLD,
+  calculateInterest,
+} from '../data/economy';
 import { TRAIT_DEFS } from '../data/traits';
 import { GameState } from '../data/types';
 import { UNIT_DEFS } from '../data/units';
@@ -13,8 +19,11 @@ interface ShopDockProps {
   onBuyUnit: (slotIndex: number) => void;
   onReroll: () => void;
   onBuyXp: () => void;
+  onToggleLock: () => void;
   onSellSelected: () => void;
 }
+
+const TIER_COLORS = ['#94a3b8', '#4ade80', '#60a5fa', '#c084fc', '#fbbf24'];
 
 export const ShopDock: React.FC<ShopDockProps> = ({
   state,
@@ -23,32 +32,98 @@ export const ShopDock: React.FC<ShopDockProps> = ({
   onBuyUnit,
   onReroll,
   onBuyXp,
+  onToggleLock,
   onSellSelected,
 }) => {
   const selectedUnit = selectedUnitId
     ? state.units.find((u) => u.instanceId === selectedUnitId)
     : undefined;
+  const odds = SHOP_ODDS_BY_LEVEL[Math.min(7, Math.max(3, state.level))];
+  const interest = calculateInterest(state.gold);
 
   return (
     <div
       style={{
         position: 'absolute',
-        bottom: 10,
-        left: 12,
-        right: 12,
+        bottom: 8,
+        left: 10,
+        right: 10,
         display: 'flex',
-        justifyContent: 'center',
+        flexDirection: 'column',
+        alignItems: 'center',
         pointerEvents: 'none',
         zIndex: 20,
       }}
     >
+      {/* Top Utility Strip: Interest Orbs, Tier Odds, Lock Shop */}
+      <div
+        className="hud-panel"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          padding: '4px 12px',
+          marginBottom: 4,
+          borderRadius: '8px 8px 4px 4px',
+          pointerEvents: 'auto',
+          maxWidth: 1120,
+          width: '100%',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
+          <span style={{ color: '#fde047', fontWeight: 800 }}>🪙 {state.gold}g</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }} title="Interest Coins (+1g per 10g saved, max +5g)">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <span
+                key={idx}
+                style={{
+                  width: 9,
+                  height: 9,
+                  borderRadius: '50%',
+                  background: idx < interest ? '#fbbf24' : '#1e293b',
+                  border: `1px solid ${idx < interest ? '#fde047' : '#475569'}`,
+                  boxShadow: idx < interest ? '0 0 6px #f59e0b' : 'none',
+                }}
+              />
+            ))}
+            <span style={{ color: '#94a3b8', fontSize: 10, marginLeft: 3 }}>+{interest}g/rd</span>
+          </div>
+        </div>
+
+        {/* Shop Odds */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10 }}>
+          <span style={{ color: '#94a3b8', fontWeight: 600 }}>Odds:</span>
+          {odds.map((pct, i) => (
+            <span key={i} style={{ color: TIER_COLORS[i], fontWeight: 700 }}>
+              {i + 1}g: {pct}%
+            </span>
+          ))}
+        </div>
+
+        <button
+          className="hud-btn"
+          onClick={onToggleLock}
+          title="Lock/Unlock Shop (L)"
+          style={{
+            padding: '2px 8px',
+            fontSize: 10,
+            borderColor: state.shopLocked ? '#fbbf24' : 'rgba(148, 163, 184, 0.35)',
+            background: state.shopLocked ? 'rgba(245, 158, 11, 0.25)' : undefined,
+          }}
+        >
+          {state.shopLocked ? '🔒 Locked [L]' : '🔓 Lock [L]'}
+        </button>
+      </div>
+
+      {/* Main Shop Dock */}
       <div
         className="hud-panel"
         style={{
           display: 'flex',
           alignItems: 'stretch',
-          gap: 10,
-          padding: 10,
+          gap: 9,
+          padding: 9,
           pointerEvents: 'auto',
           maxWidth: 1120,
           width: '100%',
@@ -57,17 +132,17 @@ export const ShopDock: React.FC<ShopDockProps> = ({
         {/* Left: Level, XP, Reroll, Augments */}
         <div
           style={{
-            width: 165,
+            width: 162,
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            gap: 6,
+            gap: 5,
           }}
         >
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700 }}>
               <span style={{ color: '#fbbf24' }}>Level {state.level}</span>
-              <span style={{ color: '#94a3b8', fontSize: 11 }}>
+              <span style={{ color: '#94a3b8', fontSize: 10 }}>
                 {state.level >= MAX_LEVEL ? 'MAX' : `${state.xp}/${state.xpToNext} XP`}
               </span>
             </div>
@@ -77,7 +152,7 @@ export const ShopDock: React.FC<ShopDockProps> = ({
                 background: '#1e293b',
                 borderRadius: 4,
                 overflow: 'hidden',
-                marginTop: 4,
+                marginTop: 3,
               }}
             >
               <div
@@ -93,26 +168,27 @@ export const ShopDock: React.FC<ShopDockProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 5 }}>
             <button
               className="hud-btn"
-              style={{ flex: 1, padding: '7px 6px', fontSize: 11 }}
+              style={{ flex: 1, padding: '6px 4px', fontSize: 10.5 }}
               disabled={state.level >= MAX_LEVEL || state.gold < XP_COST_GOLD}
               onClick={onBuyXp}
+              title="Buy 4 XP (F)"
             >
-              Buy XP ({XP_COST_GOLD}g)
+              XP ({XP_COST_GOLD}g) [F]
             </button>
             <button
               className="hud-btn hud-btn-gold"
-              style={{ flex: 1, padding: '7px 6px', fontSize: 11 }}
+              style={{ flex: 1, padding: '6px 4px', fontSize: 10.5 }}
               disabled={state.gold < rerollCost}
               onClick={onReroll}
+              title="Reroll Shop (D)"
             >
-              Reroll ({rerollCost}g)
+              Roll ({rerollCost}g) [D]
             </button>
           </div>
 
-          {/* Chosen Augments */}
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
             {state.augments.map((augId) => {
               const aug = AUGMENT_DEFS[augId];
@@ -121,9 +197,9 @@ export const ShopDock: React.FC<ShopDockProps> = ({
                   key={augId}
                   title={`${aug.name}: ${aug.description}`}
                   style={{
-                    fontSize: 10,
-                    padding: '2px 6px',
-                    borderRadius: 5,
+                    fontSize: 9.5,
+                    padding: '2px 5px',
+                    borderRadius: 4,
                     background: 'rgba(168, 85, 247, 0.2)',
                     border: '1px solid rgba(192, 132, 252, 0.45)',
                     color: '#e9d5ff',
@@ -137,7 +213,7 @@ export const ShopDock: React.FC<ShopDockProps> = ({
         </div>
 
         {/* Center: 5 Shop Unit Cards */}
-        <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+        <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 7 }}>
           {state.shop.map((offer) => {
             if (offer.sold) {
               return (
@@ -172,31 +248,32 @@ export const ShopDock: React.FC<ShopDockProps> = ({
                 className={`cost-${def.cost}`}
                 style={{
                   textAlign: 'left',
-                  padding: '8px 9px',
+                  padding: '7px 8px',
                   borderRadius: 8,
                   borderWidth: 1.5,
                   borderStyle: 'solid',
-                  background: canAfford
-                    ? 'linear-gradient(180deg, rgba(30, 39, 73, 0.96), rgba(15, 20, 40, 0.98))'
-                    : 'rgba(15, 20, 38, 0.65)',
-                  opacity: canAfford ? 1 : 0.6,
+                  backgroundColor: '#0e1326',
+                  backgroundImage: FACTION_CARD_BG[def.mythology],
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  opacity: canAfford ? 1 : 0.58,
                   cursor: canAfford ? 'pointer' : 'not-allowed',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  gap: 4,
+                  gap: 3,
                   color: '#f8fafc',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: 12, lineHeight: 1.2 }}>{def.name}</span>
+                  <span style={{ fontWeight: 700, fontSize: 11.5, lineHeight: 1.15 }}>{def.name}</span>
                   <span
                     className={`cost-badge-${def.cost}`}
                     style={{
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: 800,
-                      padding: '1px 6px',
-                      borderRadius: 10,
+                      padding: '1px 5px',
+                      borderRadius: 8,
                       color: '#fff',
                     }}
                   >
@@ -204,16 +281,16 @@ export const ShopDock: React.FC<ShopDockProps> = ({
                   </span>
                 </div>
 
-                <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                <div style={{ fontSize: 9.5, color: '#94a3b8' }}>
                   {def.identity} · {def.combatRole}
                 </div>
 
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 10, color: mythTrait.color }}>
+                  <span style={{ fontSize: 9.5, color: mythTrait.color }}>
                     {mythTrait.icon} {mythTrait.name}
                   </span>
                   {roleTraits.map((rt) => (
-                    <span key={rt.id} style={{ fontSize: 10, color: rt.color }}>
+                    <span key={rt.id} style={{ fontSize: 9.5, color: rt.color }}>
                       {rt.icon} {rt.name}
                     </span>
                   ))}
@@ -221,9 +298,9 @@ export const ShopDock: React.FC<ShopDockProps> = ({
 
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 9.5,
                     color: '#cbd5e1',
-                    lineHeight: 1.3,
+                    lineHeight: 1.25,
                     overflow: 'hidden',
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
@@ -236,8 +313,8 @@ export const ShopDock: React.FC<ShopDockProps> = ({
                 {(copyInfo.star1Count > 0 || copyInfo.star2Count > 0) && (
                   <div
                     style={{
-                      fontSize: 10,
-                      fontWeight: 700,
+                      fontSize: 9.5,
+                      fontWeight: 800,
                       color: copyInfo.readyToMerge ? '#fde047' : '#38bdf8',
                     }}
                   >
@@ -252,25 +329,26 @@ export const ShopDock: React.FC<ShopDockProps> = ({
         </div>
 
         {/* Right: Sell Selected Unit */}
-        <div style={{ width: 118, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+        <div style={{ width: 106, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
           <button
             className="hud-btn"
             disabled={!selectedUnit}
             onClick={onSellSelected}
+            title="Sell Selected Unit (E)"
             style={{
               height: '100%',
-              padding: '8px',
-              fontSize: 12,
+              padding: '6px',
+              fontSize: 11,
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 4,
+              gap: 3,
               borderColor: selectedUnit ? '#f43f5e' : undefined,
             }}
           >
-            <span style={{ fontSize: 18 }}>💰</span>
-            <span>{selectedUnit ? 'Sell Unit' : 'Select to Sell'}</span>
+            <span style={{ fontSize: 16 }}>💰</span>
+            <span>{selectedUnit ? 'Sell [E]' : 'Select Unit'}</span>
             {selectedUnit && (
               <span style={{ color: '#fde047', fontWeight: 800 }}>
                 +{getUnitSellValue(selectedUnit)}g

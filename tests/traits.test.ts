@@ -37,10 +37,10 @@ describe('Traits & Stats Engine', () => {
       isFrontline: true,
     });
 
-    // Base 700 + Aegis 200 + Titan's Vigor 180 = 1080
-    expect(stats.maxHp).toBe(1080);
-    // Base 34 + Aegis 35 + Vanguard(1) 30 + Titan's Vigor 15 = 114
-    expect(stats.armor).toBe(114);
+    // Base 700 + Aegis 220 + Titan's Vigor 180 = 1100
+    expect(stats.maxHp).toBe(1100);
+    // Base 34 + Aegis 40 + Vanguard(1) 30 + Titan's Vigor 15 = 119
+    expect(stats.armor).toBe(119);
     // Vanguard(1) 160 + Divine Vanguard 260 = 420
     expect(stats.startShield).toBe(420);
   });

@@ -160,7 +160,9 @@ export class CombatSimulator {
       armorShred: 0,
       duelistStacks: 0,
       egyptianAscended: false,
+      titansStacks: 0,
       damageDealt: 0,
+      damageTaken: 0,
       healingDone: 0,
       targetId: null,
     };
@@ -375,7 +377,14 @@ export class CombatSimulator {
       attacker.items.includes('sunforge_blade') &&
       target.hp > target.maxHp * 0.5
     ) {
-      this.dealDamage(attacker, target, 10 * overtimeMult, 'true');
+      this.dealDamage(attacker, target, 12 * overtimeMult, 'true');
+    }
+
+    // Titan's Resolve passive on attack
+    if (attacker.items.includes('titans_resolve') && attacker.titansStacks < 25) {
+      attacker.titansStacks++;
+      attacker.ad += 2;
+      attacker.ap += 2;
     }
 
     // Frostbite Fang passive
@@ -419,6 +428,14 @@ export class CombatSimulator {
 
     const dmg = Math.max(1, Math.round(amount));
     attacker.damageDealt += dmg;
+    target.damageTaken += dmg;
+
+    // Titan's Resolve passive on hit taken
+    if (target.items.includes('titans_resolve') && target.titansStacks < 25) {
+      target.titansStacks++;
+      target.ad += 2;
+      target.ap += 2;
+    }
 
     let remaining = dmg;
     if (target.shield > 0) {

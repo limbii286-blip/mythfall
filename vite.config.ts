@@ -1,13 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { viteSingleFile } from 'vite-plugin-singlefile';
 
 export default defineConfig({
-  plugins: [react()],
-  // Relative base ensures dist/ works both on static web hosts and Electron/Tauri file:// desktop builds
+  plugins: [react(), viteSingleFile()],
   base: './',
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: false,
+    cssCodeSplit: false,
+    assetsInlineLimit: 100_000_000,
   },
 });

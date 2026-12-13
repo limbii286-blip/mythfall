@@ -10,24 +10,15 @@ export const TraitPanel: React.FC<TraitPanelProps> = ({ traits }) => {
   const [hoveredTrait, setHoveredTrait] = useState<ActiveTraitInfo | null>(null);
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 76,
-        left: 12,
-        width: 205,
-        pointerEvents: 'none',
-        zIndex: 18,
-      }}
-    >
-      <div className="hud-panel" style={{ padding: '10px', pointerEvents: 'auto' }}>
+    <div style={{ position: 'relative', pointerEvents: 'none' }}>
+      <div className="hud-panel" style={{ padding: '9px', pointerEvents: 'auto' }}>
         <div
           style={{
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: 800,
             letterSpacing: '0.08em',
             color: '#fbbf24',
-            marginBottom: 8,
+            marginBottom: 6,
             textTransform: 'uppercase',
           }}
         >
@@ -35,15 +26,15 @@ export const TraitPanel: React.FC<TraitPanelProps> = ({ traits }) => {
         </div>
 
         {traits.length === 0 ? (
-          <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.4 }}>
-            Deploy units onto the board to activate Mythology & Role synergies.
+          <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.35 }}>
+            Deploy units onto the board to activate synergies.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {traits.map((t) => {
               const tierBg =
                 t.activeTier === 2
-                  ? 'rgba(245, 158, 11, 0.25)'
+                  ? 'rgba(245, 158, 11, 0.26)'
                   : t.activeTier === 1
                   ? 'rgba(56, 189, 248, 0.18)'
                   : 'rgba(30, 41, 59, 0.55)';
@@ -63,33 +54,33 @@ export const TraitPanel: React.FC<TraitPanelProps> = ({ traits }) => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    padding: '5px 8px',
+                    padding: '4px 7px',
                     borderRadius: 6,
                     background: tierBg,
                     border: `1px solid ${tierBorder}`,
                     cursor: 'default',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: 14 }}>{t.def.icon}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ fontSize: 13 }}>{t.def.icon}</span>
                     <div>
                       <div
                         style={{
-                          fontSize: 12,
+                          fontSize: 11,
                           fontWeight: 700,
                           color: t.activeTier > 0 ? '#f8fafc' : '#94a3b8',
                         }}
                       >
                         {t.def.name}
                       </div>
-                      <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                      <div style={{ fontSize: 9, color: '#94a3b8' }}>
                         {t.def.thresholds.join(' / ')}
                       </div>
                     </div>
                   </div>
                   <div
                     style={{
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: 800,
                       color: t.activeTier > 0 ? '#fde047' : '#cbd5e1',
                     }}
@@ -104,16 +95,19 @@ export const TraitPanel: React.FC<TraitPanelProps> = ({ traits }) => {
         )}
       </div>
 
-      {/* Tooltip */}
       {hoveredTrait && (
         <div
           className="hud-panel"
           style={{
-            marginTop: 8,
+            position: 'absolute',
+            left: '104%',
+            top: 0,
+            width: 220,
             padding: 10,
             fontSize: 11,
             lineHeight: 1.45,
             pointerEvents: 'none',
+            zIndex: 30,
           }}
         >
           <div style={{ fontWeight: 700, color: '#fbbf24', marginBottom: 4 }}>

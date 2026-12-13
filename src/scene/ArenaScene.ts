@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { calculateInterest } from '../data/economy';
 import {
   BENCH_SIZE,
   BOARD_COLS,
@@ -9,8 +10,10 @@ import {
   PLAYER_MIN_ROW,
   SlotRef,
 } from '../data/types';
+import { UNIT_DEFS } from '../data/units';
 import { CELL_SIZE, boardToWorld } from '../engine/combat';
 import { GameManager } from '../engine/gameManager';
+import { computeUnitStats } from '../engine/stats';
 import { AvatarMesh } from './AvatarMesh';
 import { UnitVisualHandle, createUnitVisual } from './UnitMeshFactory';
 import { VfxManager } from './VfxManager';
@@ -80,6 +83,7 @@ export class ArenaScene {
 
   private boardTiles: THREE.Mesh[][] = [];
   private benchTiles: THREE.Mesh[] = [];
+  private interestOrbs: THREE.Mesh[] = [];
   private deckMesh!: THREE.Mesh;
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
@@ -116,10 +120,14 @@ export class ArenaScene {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 100);
-    this.camera.position.set(0, 12.6, 12.2);
-    this.camera.lookAt(0, 0, 0.9);
+    this.camera.position.set(0, 12.8, 12.6);
+    this.camera.lookAt(0, 0, 1.1);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    try {
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      throw new Error('WebGL could not be initialized. Please enable hardware acceleration or use a WebGL-capable browser.');
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
@@ -157,6 +165,14 @@ export class ArenaScene {
   public setSelection(unitId: string | null, equipMode: boolean): void {
     this.selectedUnitId = unitId;
     this.equipModeActive = equipMode;
+  }
+
+  public triggerUpgradeVfx(instanceId: string): void {
+    const vis = this.unitVisuals.get(instanceId);
+    if (vis) {
+      this.vfx.spawnPillar(vis.group.position.x, vis.group.position.z, '#fde047', 0.65);
+      this.vfx.spawnRing(vis.group.position.x, vis.group.position.z, '#fbbf24', 1.8, 0.55);
+    }
   }
 
   private setupLighting(): void {
@@ -239,6 +255,28 @@ export class ArenaScene {
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), crystalMat);
       crystal.position.set(cx, 2.55, cz);
       this.scene.add(p, crystal);
+    }
+
+    // 5 Gold Interest Orbs on left deck edge
+    const pedGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.35, 8);
+    const pedMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.5, metalness: 0.4 });
+    const orbGeo = new THREE.SphereGeometry(0.16, 12, 10);
+    for (let i = 0; i < 5; i++) {
+      const ox = -5.2;
+      const oz = 3.2 - i * 1.4;
+      const ped = new THREE.Mesh(pedGeo, pedMat);
+      ped.position.set(ox, 0.17, oz);
+      const orbMat = new THREE.MeshStandardMaterial({
+        color: '#475569',
+        emissive: new THREE.Color('#000000'),
+        emissiveIntensity: 0,
+        roughness: 0.25,
+        metalness: 0.7,
+      });
+      const orb = new THREE.Mesh(orbGeo, orbMat);
+      orb.position.set(ox, 0.52, oz);
+      this.scene.add(ped, orb);
+      this.interestOrbs.push(orb);
     }
   }
 
@@ -557,6 +595,44 @@ export class ArenaScene {
 
   private updateTileHighlights(state: GameState): void {
     const isPrep = state.phase === 'PREP';
+
+    // Update 3D Interest Orbs
+    const interest = calculateInterest(state.gold);
+    for (let i = 0; i < this.interestOrbs.length; i++) {
+      const orb = this.interestOrbs[i];
+      const mat = orb.material as THREE.MeshStandardMaterial;
+      if (i < interest) {
+        mat.color.set('#fde047');
+        mat.emissive.set('#f59e0b');
+        mat.emissiveIntensity = 0.85;
+      } else {
+        mat.color.set('#334155');
+        mat.emissive.set('#000000');
+        mat.emissiveIntensity = 0;
+      }
+    }
+
+    // Compute selected unit attack range preview on board
+    let rangeOrigin: { row: number; col: number; range: number } | null = null;
+    if (isPrep && this.selectedUnitId) {
+      const sel = state.units.find((u) => u.instanceId === this.selectedUnitId);
+      if (sel && sel.slot.type === 'board') {
+        const stats = computeUnitStats({
+          unitId: sel.unitId,
+          star: sel.star,
+          items: sel.items,
+          activeTraits: state.activeTraits,
+          augments: state.augments,
+          isFrontline: sel.slot.row === 3 || sel.slot.row === 4,
+        });
+        rangeOrigin = {
+          row: sel.slot.row,
+          col: sel.slot.col,
+          range: stats.range || UNIT_DEFS[sel.unitId]?.range || 1,
+        };
+      }
+    }
+
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
         const tile = this.boardTiles[r][c];
@@ -566,10 +642,16 @@ export class ArenaScene {
           this.hoveredTile?.kind === 'board' &&
           this.hoveredTile.row === r &&
           this.hoveredTile.col === c;
+        const inRange =
+          rangeOrigin !== null &&
+          Math.max(Math.abs(r - rangeOrigin.row), Math.abs(c - rangeOrigin.col)) <= rangeOrigin.range;
 
         if (isHovered && isPrep && isPlayer) {
           mat.emissive.set('#f59e0b');
-          mat.emissiveIntensity = 0.35;
+          mat.emissiveIntensity = 0.42;
+        } else if (inRange) {
+          mat.emissive.set('#0ea5e9');
+          mat.emissiveIntensity = 0.28;
         } else if (isPrep && isPlayer) {
           mat.emissive.set('#312e81');
           mat.emissiveIntensity = 0.2;

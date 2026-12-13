@@ -36,10 +36,13 @@ export type UnitSilhouette =
 export type GamePhase =
   | 'PREP'
   | 'AUGMENT'
+  | 'ARMORY'
   | 'COMBAT'
   | 'ROUND_END'
   | 'VICTORY'
   | 'DEFEAT';
+
+export type GameMode = 'standard' | 'endless';
 
 export const BOARD_ROWS = 6;
 export const BOARD_COLS = 6;
@@ -111,7 +114,13 @@ export interface ActiveTraitInfo {
   contributingUnitIds: string[];
 }
 
-export type ItemId =
+export type BaseComponentId =
+  | 'blade_shard'
+  | 'aegis_iron'
+  | 'zephyr_feather'
+  | 'astral_crystal';
+
+export type CompletedItemId =
   | 'sunforge_blade'
   | 'aegis_plate'
   | 'zephyr_bow'
@@ -119,13 +128,18 @@ export type ItemId =
   | 'ambrosia_chalice'
   | 'storm_crown'
   | 'frost_fang'
-  | 'soul_lantern';
+  | 'soul_lantern'
+  | 'titans_resolve'
+  | 'olympian_aegis';
+
+export type ItemId = BaseComponentId | CompletedItemId;
 
 export interface ItemDef {
   id: ItemId;
   name: string;
   icon: string;
   color: string;
+  tier: 'component' | 'completed';
   shortTag: string;
   description: string;
   bonuses: {
@@ -140,6 +154,16 @@ export interface ItemDef {
   };
   passiveName?: string;
   passiveDesc?: string;
+}
+
+export interface ArmoryChoice {
+  id: string;
+  title: string;
+  icon: string;
+  description: string;
+  items: ItemId[];
+  gold?: number;
+  xp?: number;
 }
 
 export type AugmentCategory = 'Economy' | 'Team' | 'Combat' | 'Relics' | 'Synergy';
@@ -194,6 +218,7 @@ export interface RoundDef {
   subtitle: string;
   enemyUnits: RoundEnemySpec[];
   hasAugment: boolean;
+  hasArmory?: boolean;
   itemRewardCount: number;
   baseGoldReward: number;
   playerDamageOnLoss: number;
@@ -256,7 +281,9 @@ export interface CombatUnitState {
   armorShred: number;
   duelistStacks: number;
   egyptianAscended: boolean;
+  titansStacks: number;
   damageDealt: number;
+  damageTaken: number;
   healingDone: number;
   targetId: string | null;
 }
@@ -322,6 +349,7 @@ export interface ToastMessage {
 
 export interface GameState {
   phase: GamePhase;
+  gameMode: GameMode;
   round: number;
   maxRounds: number;
   playerHp: number;
@@ -336,11 +364,14 @@ export interface GameState {
   lossStreak: number;
   prepTimeLeft: number;
   combatSpeed: 1 | 2;
+  shopLocked: boolean;
+  roundHistory: ('win' | 'loss')[];
   units: OwnedUnit[];
   shop: ShopOffer[];
   itemInventory: ItemId[];
   augments: AugmentId[];
   pendingAugmentChoices: AugmentId[];
+  pendingArmoryChoices: ArmoryChoice[];
   activeTraits: ActiveTraitInfo[];
   lastRoundResult: {
     winner: 'player' | 'enemy';

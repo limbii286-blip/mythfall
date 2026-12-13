@@ -123,13 +123,9 @@ export const UnitInspector: React.FC<UnitInspectorProps> = ({
     <div
       className="hud-panel"
       style={{
-        position: 'absolute',
-        top: 76,
-        right: 12,
-        width: 248,
-        padding: 12,
+        width: 228,
+        padding: 10,
         pointerEvents: 'auto',
-        zIndex: 18,
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>

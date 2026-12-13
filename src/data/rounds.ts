@@ -19,6 +19,7 @@ export const ROUNDS: RoundDef[] = [
     name: 'Dune & Gale',
     subtitle: 'Desert carapaces guard swift sky-talons.',
     hasAugment: false,
+    hasArmory: true,
     itemRewardCount: 1,
     baseGoldReward: 6,
     playerDamageOnLoss: 10,
@@ -63,6 +64,7 @@ export const ROUNDS: RoundDef[] = [
     name: 'Aegis Phalanx',
     subtitle: 'Athena commands an armored Olympian formation.',
     hasAugment: false,
+    hasArmory: true,
     itemRewardCount: 0,
     baseGoldReward: 7,
     playerDamageOnLoss: 16,
@@ -125,3 +127,26 @@ export const ROUNDS: RoundDef[] = [
     ],
   },
 ];
+
+export function getRoundDef(roundNumber: number): RoundDef {
+  if (roundNumber <= ROUNDS.length) {
+    return ROUNDS[Math.max(0, roundNumber - 1)];
+  }
+  // Endless Pantheon scaling beyond Round 8
+  const base = ROUNDS[(roundNumber - 1) % ROUNDS.length];
+  const tier = Math.floor((roundNumber - 1) / ROUNDS.length);
+  return {
+    roundNumber,
+    name: `Endless Pantheon ${roundNumber}`,
+    subtitle: 'Mythic titans return with heightened cosmic power.',
+    hasAugment: roundNumber % 3 === 1,
+    hasArmory: roundNumber % 3 === 2,
+    itemRewardCount: 1,
+    baseGoldReward: 10 + tier * 2,
+    playerDamageOnLoss: 20 + tier * 5,
+    enemyUnits: base.enemyUnits.map((e) => ({
+      ...e,
+      star: Math.min(3, e.star + tier) as 1 | 2 | 3,
+    })),
+  };
+}

@@ -8,13 +8,21 @@ import {
   calculateInterest,
   calculateStreakBonus,
 } from '../data/economy';
-import { ALL_ITEM_IDS, ITEM_DEFS } from '../data/items';
-import { ROUNDS } from '../data/rounds';
 import {
+  BASE_COMPONENT_IDS,
+  COMPLETED_ITEM_IDS,
+  ITEM_DEFS,
+  combineComponents,
+  isBaseComponent,
+} from '../data/items';
+import { ROUNDS, getRoundDef } from '../data/rounds';
+import {
+  ArmoryChoice,
   AugmentId,
   BENCH_SIZE,
   BOARD_COLS,
   BOARD_ROWS,
+  GameMode,
   GameState,
   ItemId,
   MAX_ITEMS_PER_UNIT,
@@ -38,6 +46,7 @@ export interface ActionFeedback {
   ok: boolean;
   reason?: string;
   upgraded?: boolean;
+  upgradedInstanceIds?: string[];
 }
 
 export class GameManager {
@@ -49,18 +58,19 @@ export class GameManager {
   public combatSim: CombatSimulator | null = null;
   private roundEndTimer = 0;
 
-  constructor(rng: RngFn = defaultRng) {
+  constructor(rng: RngFn = defaultRng, mode: GameMode = 'standard') {
     this.rng = rng;
-    this.state = this.createInitialState();
+    this.state = this.createInitialState(mode);
   }
 
-  private createInitialState(): GameState {
-    const starterItem = pickRandom(ALL_ITEM_IDS, this.rng);
+  private createInitialState(mode: GameMode): GameState {
+    const starterComponent = pickRandom(BASE_COMPONENT_IDS, this.rng);
     const augmentChoices = pickSample(ALL_AUGMENT_IDS, 3, this.rng);
     const shop = rollShop(3, this.rng);
 
     return {
       phase: 'AUGMENT',
+      gameMode: mode,
       round: 1,
       maxRounds: ROUNDS.length,
       playerHp: 100,
@@ -75,22 +85,25 @@ export class GameManager {
       lossStreak: 0,
       prepTimeLeft: PREP_DURATION_SEC,
       combatSpeed: 1,
+      shopLocked: false,
+      roundHistory: [],
       units: [],
       shop,
-      itemInventory: [starterItem],
+      itemInventory: [starterComponent],
       augments: [],
       pendingAugmentChoices: augmentChoices,
+      pendingArmoryChoices: [],
       activeTraits: [],
       lastRoundResult: null,
       toasts: [],
     };
   }
 
-  public startNewGame(): void {
+  public startNewGame(mode: GameMode = this.state.gameMode): void {
     this.combatSim = null;
     this.roundEndTimer = 0;
     this.nextInstanceId = 1;
-    this.state = this.createInitialState();
+    this.state = this.createInitialState(mode);
     this.addToast('Welcome to Mythfall! Choose your opening Augment.', 'info');
     this.emit();
   }
@@ -123,7 +136,7 @@ export class GameManager {
   }
 
   public getCurrentRoundDef(): RoundDef {
-    return ROUNDS[Math.min(ROUNDS.length - 1, Math.max(0, this.state.round - 1))];
+    return getRoundDef(this.state.round);
   }
 
   public getTeamLimit(): number {
@@ -140,6 +153,15 @@ export class GameManager {
 
   public setCombatSpeed(speed: 1 | 2): void {
     this.state.combatSpeed = speed;
+    this.emit();
+  }
+
+  public toggleShopLock(): void {
+    this.state.shopLocked = !this.state.shopLocked;
+    this.addToast(
+      this.state.shopLocked ? 'Shop Locked for next round.' : 'Shop Unlocked.',
+      'info'
+    );
     this.emit();
   }
 
@@ -167,8 +189,8 @@ export class GameManager {
         this.state.bonusTeamLimit += 1;
         break;
       case 'sacred_armory': {
-        const r1 = pickRandom(ALL_ITEM_IDS, this.rng);
-        const r2 = pickRandom(ALL_ITEM_IDS, this.rng);
+        const r1 = pickRandom(COMPLETED_ITEM_IDS, this.rng);
+        const r2 = pickRandom(BASE_COMPONENT_IDS, this.rng);
         this.state.itemInventory = [...this.state.itemInventory, r1, r2];
         break;
       }
@@ -182,6 +204,32 @@ export class GameManager {
 
     this.state.phase = 'PREP';
     this.addToast(`Augment selected: ${def.name}`, 'success');
+    this.emit();
+    return { ok: true };
+  }
+
+  public selectArmoryChoice(choiceId: string): ActionFeedback {
+    if (this.state.phase !== 'ARMORY') {
+      return { ok: false, reason: 'Not in armory phase.' };
+    }
+    const choice = this.state.pendingArmoryChoices.find((c) => c.id === choiceId);
+    if (!choice) {
+      return { ok: false, reason: 'Invalid armory choice.' };
+    }
+
+    if (choice.items.length > 0) {
+      this.state.itemInventory = [...this.state.itemInventory, ...choice.items];
+    }
+    if (choice.gold) {
+      this.state.gold += choice.gold;
+    }
+    if (choice.xp) {
+      this.grantXp(choice.xp);
+    }
+
+    this.state.pendingArmoryChoices = [];
+    this.state.phase = 'PREP';
+    this.addToast(`Vault claimed: ${choice.title}`, 'success');
     this.emit();
     return { ok: true };
   }
@@ -239,9 +287,11 @@ export class GameManager {
     }
 
     let upgraded = false;
+    const upgradedInstanceIds: string[] = [];
     if (upgradeRes.upgradedEvents.length > 0) {
       upgraded = true;
       for (const ev of upgradeRes.upgradedEvents) {
+        upgradedInstanceIds.push(ev.instanceId);
         const uDef = UNIT_DEFS[ev.unitId];
         this.addToast(`${uDef.name} ascended to ★${ev.newStar}!`, 'upgrade');
       }
@@ -251,7 +301,7 @@ export class GameManager {
 
     this.recomputeTraits();
     this.emit();
-    return { ok: true, upgraded };
+    return { ok: true, upgraded, upgradedInstanceIds };
   }
 
   public sellUnit(instanceId: string): ActionFeedback {
@@ -291,6 +341,7 @@ export class GameManager {
       return { ok: false, reason: 'Not enough gold.' };
     }
     this.state.gold -= cost;
+    this.state.shopLocked = false;
     this.state.shop = rollShop(this.state.level, this.rng);
     this.emit();
     return { ok: true };
@@ -324,7 +375,10 @@ export class GameManager {
       this.state.level += 1;
       this.state.baseTeamLimit = this.state.level;
       this.state.xpToNext = XP_TO_NEXT_LEVEL[this.state.level] ?? 0;
-      this.addToast(`Level Up! Reached Level ${this.state.level} (Team Cap ${this.getTeamLimit()})`, 'success');
+      this.addToast(
+        `Level Up! Reached Level ${this.state.level} (Team Cap ${this.getTeamLimit()})`,
+        'success'
+      );
     }
     if (this.state.level >= MAX_LEVEL) {
       this.state.xp = 0;
@@ -342,7 +396,6 @@ export class GameManager {
     const unit = this.state.units.find((u) => u.instanceId === instanceId);
     if (!unit) return { ok: false, reason: 'Unit not found.' };
 
-    // Validate target coordinates
     if (targetSlot.type === 'board') {
       if (
         targetSlot.row < PLAYER_MIN_ROW ||
@@ -358,7 +411,6 @@ export class GameManager {
       return { ok: false, reason: 'Invalid bench slot.' };
     }
 
-    // Same slot no-op
     if (
       unit.slot.type === targetSlot.type &&
       ((unit.slot.type === 'board' &&
@@ -376,10 +428,12 @@ export class GameManager {
     const deployedCount = this.getDeployedUnits().length;
     const teamLimit = this.getTeamLimit();
 
-    // Check team limit when moving from bench -> empty board cell
     if (unit.slot.type === 'bench' && targetSlot.type === 'board' && !occupant) {
       if (deployedCount >= teamLimit) {
-        this.addToast(`Team limit reached (${deployedCount}/${teamLimit}). Level up or swap!`, 'warning');
+        this.addToast(
+          `Team limit reached (${deployedCount}/${teamLimit}). Level up or swap!`,
+          'warning'
+        );
         this.emit();
         return { ok: false, reason: 'Team limit reached.' };
       }
@@ -414,8 +468,37 @@ export class GameManager {
     const unit = this.state.units.find((u) => u.instanceId === unitInstanceId);
     if (!unit) return { ok: false, reason: 'Unit not found.' };
 
+    // Check if equipping a base component onto a unit that already holds a base component
+    if (isBaseComponent(itemId)) {
+      const existingCompIdx = unit.items.findIndex((i) => isBaseComponent(i));
+      if (existingCompIdx !== -1) {
+        const combined = combineComponents(unit.items[existingCompIdx], itemId);
+        if (combined) {
+          const nextInv = [...this.state.itemInventory];
+          nextInv.splice(itemIdx, 1);
+          this.state.itemInventory = nextInv;
+
+          const nextItems = [...unit.items];
+          nextItems[existingCompIdx] = combined;
+          this.state.units = this.state.units.map((u) =>
+            u.instanceId === unitInstanceId ? { ...u, items: nextItems } : u
+          );
+
+          this.addToast(
+            `Forged ${ITEM_DEFS[combined].name} on ${UNIT_DEFS[unit.unitId].name}!`,
+            'upgrade'
+          );
+          this.emit();
+          return { ok: true, upgraded: true };
+        }
+      }
+    }
+
     if (unit.items.length >= MAX_ITEMS_PER_UNIT) {
-      this.addToast(`${UNIT_DEFS[unit.unitId].name} already holds ${MAX_ITEMS_PER_UNIT} relics!`, 'warning');
+      this.addToast(
+        `${UNIT_DEFS[unit.unitId].name} already holds ${MAX_ITEMS_PER_UNIT} relics!`,
+        'warning'
+      );
       this.emit();
       return { ok: false, reason: 'Unit item slots full.' };
     }
@@ -427,7 +510,10 @@ export class GameManager {
       u.instanceId === unitInstanceId ? { ...u, items: [...u.items, itemId] } : u
     );
 
-    this.addToast(`Equipped ${ITEM_DEFS[itemId].name} to ${UNIT_DEFS[unit.unitId].name}.`, 'success');
+    this.addToast(
+      `Equipped ${ITEM_DEFS[itemId].name} to ${UNIT_DEFS[unit.unitId].name}.`,
+      'success'
+    );
     this.emit();
     return { ok: true };
   }
@@ -461,7 +547,6 @@ export class GameManager {
       return { ok: false, reason: 'Not in Prep phase.' };
     }
 
-    // Auto-deploy from bench if player forgot to place any unit on board
     let deployed = this.getDeployedUnits();
     if (deployed.length === 0) {
       const benchUnits = this.state.units.filter((u) => u.slot.type === 'bench');
@@ -527,9 +612,11 @@ export class GameManager {
     if (res.winner === 'player') {
       this.state.winStreak += 1;
       this.state.lossStreak = 0;
+      this.state.roundHistory = [...this.state.roundHistory, 'win'];
     } else {
       this.state.lossStreak += 1;
       this.state.winStreak = 0;
+      this.state.roundHistory = [...this.state.roundHistory, 'loss'];
       damageTaken = roundDef.playerDamageOnLoss + res.survivingEnemyCount * 2;
       this.state.playerHp = Math.max(0, this.state.playerHp - damageTaken);
     }
@@ -542,7 +629,7 @@ export class GameManager {
 
     const itemsGained: ItemId[] = [];
     for (let i = 0; i < roundDef.itemRewardCount; i++) {
-      itemsGained.push(pickRandom(ALL_ITEM_IDS, this.rng));
+      itemsGained.push(pickRandom(BASE_COMPONENT_IDS, this.rng));
     }
     if (itemsGained.length > 0) {
       this.state.itemInventory = [...this.state.itemInventory, ...itemsGained];
@@ -563,7 +650,11 @@ export class GameManager {
       return;
     }
 
-    if (this.state.round >= this.state.maxRounds && res.winner === 'player') {
+    if (
+      this.state.gameMode === 'standard' &&
+      this.state.round >= this.state.maxRounds &&
+      res.winner === 'player'
+    ) {
       this.state.phase = 'VICTORY';
       this.addToast('Victory! You conquered the Celestial Convergence!', 'upgrade');
       this.emit();
@@ -577,18 +668,18 @@ export class GameManager {
 
   public advanceToNextRound(): void {
     if (this.state.phase !== 'ROUND_END') return;
+    const prevRoundDef = this.getCurrentRoundDef();
     this.combatSim = null;
 
-    if (this.state.round >= this.state.maxRounds) {
+    if (this.state.gameMode === 'standard' && this.state.round >= this.state.maxRounds) {
       this.state.phase = 'VICTORY';
       this.emit();
       return;
     }
 
     this.state.round += 1;
-    this.grantXp(2); // Natural +2 XP per round
+    this.grantXp(2);
 
-    // Apply any deferred board merges now that combat ended
     const upgradeRes = tryApplyUpgrades(this.state.units, true);
     this.state.units = upgradeRes.units;
     if (upgradeRes.returnedItems.length > 0) {
@@ -598,20 +689,61 @@ export class GameManager {
       this.addToast(`${UNIT_DEFS[ev.unitId].name} ascended to ★${ev.newStar}!`, 'upgrade');
     }
 
-    this.state.shop = rollShop(this.state.level, this.rng);
+    if (!this.state.shopLocked) {
+      this.state.shop = rollShop(this.state.level, this.rng);
+    } else {
+      this.state.shopLocked = false;
+      this.addToast('Locked shop preserved for this round.', 'info');
+    }
+
     this.state.prepTimeLeft = PREP_DURATION_SEC;
     this.recomputeTraits();
 
     const nextRoundDef = this.getCurrentRoundDef();
     if (nextRoundDef.hasAugment) {
       const available = ALL_AUGMENT_IDS.filter((id) => !this.state.augments.includes(id));
-      this.state.pendingAugmentChoices = pickSample(available, 3, this.rng);
+      const pool = available.length >= 3 ? available : ALL_AUGMENT_IDS;
+      this.state.pendingAugmentChoices = pickSample(pool, 3, this.rng);
       this.state.phase = 'AUGMENT';
+    } else if (prevRoundDef.hasArmory) {
+      this.state.pendingArmoryChoices = this.generateArmoryChoices();
+      this.state.phase = 'ARMORY';
     } else {
       this.state.phase = 'PREP';
     }
 
     this.emit();
+  }
+
+  private generateArmoryChoices(): ArmoryChoice[] {
+    const c1 = pickRandom(BASE_COMPONENT_IDS, this.rng);
+    const c2 = pickRandom(BASE_COMPONENT_IDS, this.rng);
+    const completed = pickRandom(COMPLETED_ITEM_IDS, this.rng);
+    return [
+      {
+        id: 'armory_comp_gold',
+        title: `${ITEM_DEFS[c1].name} + 3g`,
+        icon: ITEM_DEFS[c1].icon,
+        description: `Receive ${ITEM_DEFS[c1].name} (${ITEM_DEFS[c1].shortTag}) and +3 Gold.`,
+        items: [c1],
+        gold: 3,
+      },
+      {
+        id: 'armory_comp_xp',
+        title: `${ITEM_DEFS[c2].name} + 4 XP`,
+        icon: ITEM_DEFS[c2].icon,
+        description: `Receive ${ITEM_DEFS[c2].name} (${ITEM_DEFS[c2].shortTag}) and +4 XP.`,
+        items: [c2],
+        xp: 4,
+      },
+      {
+        id: 'armory_legendary',
+        title: ITEM_DEFS[completed].name,
+        icon: ITEM_DEFS[completed].icon,
+        description: `Forge a completed Legendary Relic: ${ITEM_DEFS[completed].description}`,
+        items: [completed],
+      },
+    ];
   }
 
   private recomputeTraits(): void {
