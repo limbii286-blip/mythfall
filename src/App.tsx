@@ -210,6 +210,7 @@ export function App() {
           position: 'absolute',
           inset: 0,
           cursor: selectedItem ? 'crosshair' : 'default',
+          touchAction: 'none',
         }}
       />
 

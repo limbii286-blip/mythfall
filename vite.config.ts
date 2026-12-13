@@ -5,36 +5,48 @@ import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 /**
- * Safari & some browsers block `<script type="module" crossorigin>` over `file://`.
- * Rewrites the final `dist/index.html` after vite-plugin-singlefile finishes so the
- * inlined IIFE script runs as a classic `<script>` right before `</body>`.
+ * 1) In `vite dev`, serves `app.html` for `/`.
+ * 2) In `vite build`, converts `dist/app.html` into a classic `file://`-safe IIFE bundle,
+ *    writes `dist/index.html`, and copies it to root `index.html` for GitHub Pages.
  */
-function classicBodyScriptPlugin(): Plugin {
+function mythfallPublishPlugin(): Plugin {
   return {
-    name: 'mythfall-classic-body-script',
-    apply: 'build',
+    name: 'mythfall-publish-plugin',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === '/' || req.url === '/index.html') {
+          req.url = '/app.html';
+        }
+        next();
+      });
+    },
     closeBundle() {
-      const outPath = path.resolve(__dirname, 'dist/index.html');
-      if (!fs.existsSync(outPath)) return;
-      const html = fs.readFileSync(outPath, 'utf8');
+      const builtAppPath = path.resolve(__dirname, 'dist/app.html');
+      const distIndexPath = path.resolve(__dirname, 'dist/index.html');
+      const rootIndexPath = path.resolve(__dirname, 'index.html');
+      if (!fs.existsSync(builtAppPath)) return;
+
+      const html = fs.readFileSync(builtAppPath, 'utf8');
       const scriptRegex = /<script\s+type="module"\s+crossorigin>([\s\S]*?)<\/script>/i;
       const match = html.match(scriptRegex);
-      if (!match) return;
-      const scriptCode = match[1].replace(/<\/script/gi, '<\\/script');
-      const withoutHeadScript = html
-        .replace(scriptRegex, '')
-        .replace('<style rel="stylesheet" crossorigin>', '<style rel="stylesheet">');
-      const updated = withoutHeadScript.replace(
-        '</body>',
-        () => `  <script>${scriptCode}</script>\n  </body>`
-      );
-      fs.writeFileSync(outPath, updated, 'utf8');
+      let finalHtml = html;
+      if (match) {
+        const scriptCode = match[1].replace(/<\/script/gi, '<\\/script');
+        finalHtml = html
+          .replace(scriptRegex, '')
+          .replace('<style rel="stylesheet" crossorigin>', '<style rel="stylesheet">')
+          .replace('</body>', () => `  <script>${scriptCode}</script>\n  </body>`);
+      }
+
+      fs.writeFileSync(distIndexPath, finalHtml, 'utf8');
+      fs.writeFileSync(rootIndexPath, finalHtml, 'utf8');
+      fs.unlinkSync(builtAppPath);
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), viteSingleFile(), classicBodyScriptPlugin()],
+  plugins: [react(), viteSingleFile(), mythfallPublishPlugin()],
   base: './',
   build: {
     outDir: 'dist',
@@ -43,6 +55,7 @@ export default defineConfig({
     cssCodeSplit: false,
     assetsInlineLimit: 100_000_000,
     rollupOptions: {
+      input: path.resolve(__dirname, 'app.html'),
       output: {
         format: 'iife',
         inlineDynamicImports: true,

@@ -86,3 +86,9 @@ body,
 .cost-badge-3 { background: #1d4ed8; }
 .cost-badge-4 { background: #7e22ce; }
 .cost-badge-5 { background: #b45309; }
+
+@media (max-width: 900px) {
+  .hud-panel {
+    border-radius: 7px;
+  }
+}
